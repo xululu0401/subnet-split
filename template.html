@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>网段别打架 · IPv4 子网切分与撞车检查</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --ink: #111827;
+      --muted: #4b5563;
+      --line: #e5e7eb;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --ok: #047857;
+      --ok-soft: #ecfdf5;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --err: #b91c1c;
+      --err-soft: #fef2f2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); line-height: 1.5; overflow-x: clip; }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; }
+    header.hero {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -0.02em; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 14px; }
+    .badge-fiction {
+      display: inline-block;
+      font-size: 12px;
+      color: var(--warn);
+      background: var(--warn-soft);
+      border: 1px solid #fde68a;
+      border-radius: 999px;
+      padding: 3px 10px;
+      white-space: nowrap;
+    }
+    .mode-tabs {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: #f9fafb;
+      color: var(--ink);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .panel h2 { margin: 0 0 12px; font-size: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .verdict-box {
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      border: 1px solid var(--line);
+      background: var(--ok-soft);
+      border-color: #a7f3d0;
+    }
+    .verdict-box.is-warn { background: var(--warn-soft); border-color: #fde68a; }
+    .verdict-box.is-err { background: var(--err-soft); border-color: #fecaca; }
+    .verdict-title { font-size: 18px; font-weight: 700; margin: 0 0 4px; overflow-wrap: anywhere; }
+    .verdict-sub { font-size: 13px; color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .kpi {
+      background: #f9fafb;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      min-width: 0;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 18px; font-weight: 700; font-family: var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
+    .kpi-note { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .ribbon-wrap { margin: 12px 0 6px; }
+    .ribbon {
+      display: flex;
+      width: 100%;
+      height: 36px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: #f3f4f6;
+    }
+    .ribbon-seg {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: var(--mono);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      padding: 0 4px;
+      border-right: 1px solid rgba(255,255,255,0.45);
+    }
+    .ribbon-seg.free {
+      background: repeating-linear-gradient(45deg, #f3f4f6, #f3f4f6 6px, #e5e7eb 6px, #e5e7eb 12px);
+      color: #4b5563;
+    }
+    .ribbon-axis {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+      gap: 8px;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+    .dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+    .legend-text { overflow-wrap: anywhere; }
+    .ctrl-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .field label { font-size: 13px; font-weight: 600; color: var(--ink); }
+    .field input, .field select {
+      width: 100%;
+      min-width: 0;
+      padding: 9px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: var(--mono);
+      background: #fff;
+      color: var(--ink);
+    }
+    .field select { font-family: var(--sans); }
+    .hint { font-size: 12px; color: var(--muted); }
+    .rows-list { display: flex; flex-direction: column; gap: 8px; }
+    .row-item {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1.4fr) minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      background: #f9fafb;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .row-idx { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: center; }
+    .row-item input {
+      width: 100%;
+      min-width: 0;
+      padding: 7px 9px;
+      border: 1px solid #d1d5db;
+      border-radius: 7px;
+      font-size: 14px;
+      background: #fff;
+    }
+    .row-item input.mono { font-family: var(--mono); }
+    .btn {
+      appearance: none;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      color: var(--ink);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: #f3f4f6; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #1e40af; }
+    .btn-danger { color: var(--err); border-color: #fecaca; background: #fff; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    .error-banner {
+      background: var(--err-soft);
+      border: 1px solid #fecaca;
+      color: var(--err);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .error-banner ul { margin: 6px 0 0; padding-left: 18px; }
+    .notice-bar {
+      background: var(--accent-soft);
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      margin-bottom: 12px;
+      overflow-wrap: anywhere;
+    }
+    .stale { opacity: 0.45; pointer-events: none; }
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { background: #f9fafb; font-weight: 600; color: var(--muted); white-space: nowrap; }
+    td.mono { font-family: var(--mono); white-space: nowrap; }
+    td.name-col { overflow-wrap: anywhere; max-width: 220px; }
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .tag-ok { background: var(--ok-soft); color: var(--ok); }
+    .tag-warn { background: var(--warn-soft); color: var(--warn); }
+    .tag-err { background: var(--err-soft); color: var(--err); }
+    .sug-list { display: flex; flex-direction: column; gap: 10px; }
+    .sug-card {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1px solid #bfdbfe;
+      background: var(--accent-soft);
+      border-radius: 10px;
+      flex-wrap: wrap;
+    }
+    .sug-body { flex: 1 1 240px; min-width: 0; }
+    .sug-title { font-weight: 700; font-size: 14px; color: #1e3a8a; overflow-wrap: anywhere; }
+    .sug-detail { font-size: 12px; color: #1e40af; margin-top: 3px; overflow-wrap: anywhere; }
+    .free-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .free-chip {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: #f3f4f6;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 5px 9px;
+    }
+    .bounds { font-size: 13px; color: var(--muted); }
+    .bounds ul { margin: 8px 0 0; padding-left: 18px; }
+    .bounds li { margin-bottom: 4px; }
+    .hidden { display: none !important; }
+    @media (max-width: 720px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ctrl-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 520px) {
+      .wrap { padding: 12px 10px 36px; }
+      header.hero, .panel { padding: 14px 12px; }
+      h1 { font-size: 20px; }
+      .row-item {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+      }
+      .row-idx { display: none; }
+      .row-item .inp-name { grid-column: 1 / 3; }
+      .row-item .inp-val { grid-column: 1 / 2; }
+      .row-item .btn-del { grid-column: 2 / 3; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="hero-top">
+        <div>
+          <h1>网段别打架</h1>
+          <p class="subtitle">IPv4 变长子网切分（VLSM）与已有 CIDR 撞车核对：一眼看清地址空间占满多少、哪一段多 1 台就翻倍、一键重排消冲突。</p>
+        </div>
+        <span class="badge-fiction">默认数据为虚构示例 · 纯本机离线算术</span>
+      </div>
+      <div class="mode-tabs" role="tablist">
+        <button type="button" class="tab-btn active" id="tab-split" role="tab" aria-selected="true">按主机数切子网（VLSM）</button>
+        <button type="button" class="tab-btn" id="tab-clash" role="tab" aria-selected="false">查已有网段撞不撞车</button>
+      </div>
+    </header>
+
+    <div id="error-banner" class="error-banner hidden" role="alert"></div>
+    <div id="notice-bar" class="notice-bar hidden" role="status"></div>
+
+    <section class="panel" id="result-panel">
+      <h2>
+        <span id="result-heading">地址空间条带图与分配结论</span>
+        <button type="button" class="btn hidden" id="btn-undo">撤销上一步建议</button>
+      </h2>
+      <div id="verdict-box" class="verdict-box">
+        <div id="verdict-title" class="verdict-title">-</div>
+        <p id="verdict-sub" class="verdict-sub">-</p>
+      </div>
+      <div id="kpi-grid" class="kpi-grid"></div>
+      <div id="ribbon-section" class="ribbon-wrap">
+        <div id="ribbon" class="ribbon"></div>
+        <div id="ribbon-axis" class="ribbon-axis"></div>
+        <div id="ribbon-legend" class="legend"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="input-panel">
+      <h2>
+        <span id="input-heading">切分条件与子网需求</span>
+        <button type="button" class="btn" id="btn-add-row">+ 添加一行</button>
+      </h2>
+      <div id="split-controls" class="ctrl-grid">
+        <div class="field">
+          <label for="inp-parent">母网段（IPv4 CIDR）</label>
+          <input id="inp-parent" type="text" value="192.168.10.0/24" placeholder="例如 192.168.10.0/24" autocomplete="off">
+          <span class="hint">支持 /8 到 /30（云扣 5 模式到 /29）；若填主机 IP 会自动归并到网络地址。</span>
+        </div>
+        <div class="field">
+          <label for="sel-reserve">每段保留地址口径</label>
+          <select id="sel-reserve">
+            <option value="standard">标准扣 2（网络地址 + 广播地址）</option>
+            <option value="cloud5">云 VPC 常见扣 5（网络 + 网关/DNS/预留 + 广播）</option>
+          </select>
+          <span class="hint">不同云厂商保留位略有差异，可一键切换复核是否触发翻倍。</span>
+        </div>
+      </div>
+
+      <div id="clash-controls" class="ctrl-grid hidden">
+        <div class="field">
+          <label for="inp-check-parent">母网段边界（可选，留空只查两两重叠）</label>
+          <input id="inp-check-parent" type="text" value="10.20.0.0/22" placeholder="例如 10.20.0.0/22" autocomplete="off">
+          <span class="hint">填入后同时检查各段是否超出母网段，并可一键无冲突重排。</span>
+        </div>
+        <div class="field">
+          <label>核对说明</label>
+          <div class="hint" style="padding-top:6px;">对齐的 IPv4 CIDR 两两只会出现「互不相交 / 完全相同 / 严格包含」三种情况，下面会逐对标出重叠起止 IP 与地址数。</div>
+        </div>
+      </div>
+
+      <div id="rows-list" class="rows-list"></div>
+
+      <div class="toolbar">
+        <button type="button" class="btn" id="btn-save">保存到本机</button>
+        <button type="button" class="btn" id="btn-reset">恢复虚构示例</button>
+        <button type="button" class="btn" id="btn-import">导入 JSON 备份</button>
+        <input type="file" id="file-import" accept=".json,application/json" class="hidden">
+      </div>
+    </section>
+
+    <section class="panel" id="detail-panel">
+      <h2 id="detail-heading">逐段分配明细表</h2>
+      <div class="table-wrap" id="detail-table-wrap"></div>
+      <div id="free-section" style="margin-top:14px;">
+        <strong style="font-size:13px;">剩余空闲 CIDR 块（精确归并）：</strong>
+        <div id="free-chips" class="free-chips"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="sug-panel">
+      <h2>可执行下一步（点击直接改条件并重算）</h2>
+      <div id="sug-list" class="sug-list"></div>
+    </section>
+
+    <section class="panel" id="export-panel">
+      <h2>导出结果与本机备份</h2>
+      <div class="toolbar" style="margin-top:0;">
+        <button type="button" class="btn btn-primary" id="btn-exp-csv">下载 CSV 明细</button>
+        <button type="button" class="btn btn-primary" id="btn-exp-md">下载 Markdown 报告</button>
+        <button type="button" class="btn btn-primary" id="btn-exp-png">下载结果卡 PNG (1080×1350)</button>
+        <button type="button" class="btn" id="btn-exp-json">导出 JSON 备份</button>
+      </div>
+    </section>
+
+    <section class="panel bounds">
+      <h2>计算口径与边界</h2>
+      <ul>
+        <li>本页默认场景为虚构示例，仅作演示；所有计算与 <code>localStorage</code> 保存均在浏览器本机完成，不联网、不探测真实设备。</li>
+        <li>自动切分按所需主机数 + 保留位（标准扣 2 或云 VPC 扣 5）向上取最小 2 的幂，并按块大小降序紧排；在对齐前缀下，全部装下当且仅当各段块大小之和不超过母网段地址数。</li>
+        <li>仅支持 IPv4；不支持 IPv6、RFC 3021 <code>/31</code> 点对点自动切分、路由策略（BGP/OSPF）、VLAN ID 规划或防火墙 ACL 校验。</li>
+        <li>「云 VPC 扣 5」按首 4 尾 1（网络/网关/DNS/预留 + 广播）示意，实际可用地址范围请以对应云厂商或路由器文档为准。</li>
+      </ul>
+    </section>
+  </div>
+
+  <script>/*__CORE_JS__*/</script>
+  <script>/*__UI_JS__*/</script>
+</body>
+</html>

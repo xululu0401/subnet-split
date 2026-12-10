@@ -1,0 +1,1861 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>网段别打架 · IPv4 子网切分与撞车检查</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --ink: #111827;
+      --muted: #4b5563;
+      --line: #e5e7eb;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --ok: #047857;
+      --ok-soft: #ecfdf5;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --err: #b91c1c;
+      --err-soft: #fef2f2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); line-height: 1.5; overflow-x: clip; }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 20px 16px 48px; }
+    header.hero {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -0.02em; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 14px; }
+    .badge-fiction {
+      display: inline-block;
+      font-size: 12px;
+      color: var(--warn);
+      background: var(--warn-soft);
+      border: 1px solid #fde68a;
+      border-radius: 999px;
+      padding: 3px 10px;
+      white-space: nowrap;
+    }
+    .mode-tabs {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: #f9fafb;
+      color: var(--ink);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+    }
+    .panel h2 { margin: 0 0 12px; font-size: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .verdict-box {
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      border: 1px solid var(--line);
+      background: var(--ok-soft);
+      border-color: #a7f3d0;
+    }
+    .verdict-box.is-warn { background: var(--warn-soft); border-color: #fde68a; }
+    .verdict-box.is-err { background: var(--err-soft); border-color: #fecaca; }
+    .verdict-title { font-size: 18px; font-weight: 700; margin: 0 0 4px; overflow-wrap: anywhere; }
+    .verdict-sub { font-size: 13px; color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .kpi {
+      background: #f9fafb;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      min-width: 0;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 18px; font-weight: 700; font-family: var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
+    .kpi-note { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .ribbon-wrap { margin: 12px 0 6px; }
+    .ribbon {
+      display: flex;
+      width: 100%;
+      height: 36px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: #f3f4f6;
+    }
+    .ribbon-seg {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: var(--mono);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      padding: 0 4px;
+      border-right: 1px solid rgba(255,255,255,0.45);
+    }
+    .ribbon-seg.free {
+      background: repeating-linear-gradient(45deg, #f3f4f6, #f3f4f6 6px, #e5e7eb 6px, #e5e7eb 12px);
+      color: #4b5563;
+    }
+    .ribbon-axis {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 4px;
+      gap: 8px;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+    .dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+    .legend-text { overflow-wrap: anywhere; }
+    .ctrl-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .field label { font-size: 13px; font-weight: 600; color: var(--ink); }
+    .field input, .field select {
+      width: 100%;
+      min-width: 0;
+      padding: 9px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 14px;
+      font-family: var(--mono);
+      background: #fff;
+      color: var(--ink);
+    }
+    .field select { font-family: var(--sans); }
+    .hint { font-size: 12px; color: var(--muted); }
+    .rows-list { display: flex; flex-direction: column; gap: 8px; }
+    .row-item {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1.4fr) minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      background: #f9fafb;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+    .row-idx { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: center; }
+    .row-item input {
+      width: 100%;
+      min-width: 0;
+      padding: 7px 9px;
+      border: 1px solid #d1d5db;
+      border-radius: 7px;
+      font-size: 14px;
+      background: #fff;
+    }
+    .row-item input.mono { font-family: var(--mono); }
+    .btn {
+      appearance: none;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      color: var(--ink);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: #f3f4f6; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #1e40af; }
+    .btn-danger { color: var(--err); border-color: #fecaca; background: #fff; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    .error-banner {
+      background: var(--err-soft);
+      border: 1px solid #fecaca;
+      color: var(--err);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .error-banner ul { margin: 6px 0 0; padding-left: 18px; }
+    .notice-bar {
+      background: var(--accent-soft);
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      margin-bottom: 12px;
+      overflow-wrap: anywhere;
+    }
+    .stale { opacity: 0.45; pointer-events: none; }
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { background: #f9fafb; font-weight: 600; color: var(--muted); white-space: nowrap; }
+    td.mono { font-family: var(--mono); white-space: nowrap; }
+    td.name-col { overflow-wrap: anywhere; max-width: 220px; }
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .tag-ok { background: var(--ok-soft); color: var(--ok); }
+    .tag-warn { background: var(--warn-soft); color: var(--warn); }
+    .tag-err { background: var(--err-soft); color: var(--err); }
+    .sug-list { display: flex; flex-direction: column; gap: 10px; }
+    .sug-card {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1px solid #bfdbfe;
+      background: var(--accent-soft);
+      border-radius: 10px;
+      flex-wrap: wrap;
+    }
+    .sug-body { flex: 1 1 240px; min-width: 0; }
+    .sug-title { font-weight: 700; font-size: 14px; color: #1e3a8a; overflow-wrap: anywhere; }
+    .sug-detail { font-size: 12px; color: #1e40af; margin-top: 3px; overflow-wrap: anywhere; }
+    .free-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .free-chip {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: #f3f4f6;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 5px 9px;
+    }
+    .bounds { font-size: 13px; color: var(--muted); }
+    .bounds ul { margin: 8px 0 0; padding-left: 18px; }
+    .bounds li { margin-bottom: 4px; }
+    .hidden { display: none !important; }
+    @media (max-width: 720px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ctrl-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 520px) {
+      .wrap { padding: 12px 10px 36px; }
+      header.hero, .panel { padding: 14px 12px; }
+      h1 { font-size: 20px; }
+      .row-item {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-rows: auto auto;
+      }
+      .row-idx { display: none; }
+      .row-item .inp-name { grid-column: 1 / 3; }
+      .row-item .inp-val { grid-column: 1 / 2; }
+      .row-item .btn-del { grid-column: 2 / 3; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="hero-top">
+        <div>
+          <h1>网段别打架</h1>
+          <p class="subtitle">IPv4 变长子网切分（VLSM）与已有 CIDR 撞车核对：一眼看清地址空间占满多少、哪一段多 1 台就翻倍、一键重排消冲突。</p>
+        </div>
+        <span class="badge-fiction">默认数据为虚构示例 · 纯本机离线算术</span>
+      </div>
+      <div class="mode-tabs" role="tablist">
+        <button type="button" class="tab-btn active" id="tab-split" role="tab" aria-selected="true">按主机数切子网（VLSM）</button>
+        <button type="button" class="tab-btn" id="tab-clash" role="tab" aria-selected="false">查已有网段撞不撞车</button>
+      </div>
+    </header>
+
+    <div id="error-banner" class="error-banner hidden" role="alert"></div>
+    <div id="notice-bar" class="notice-bar hidden" role="status"></div>
+
+    <section class="panel" id="result-panel">
+      <h2>
+        <span id="result-heading">地址空间条带图与分配结论</span>
+        <button type="button" class="btn hidden" id="btn-undo">撤销上一步建议</button>
+      </h2>
+      <div id="verdict-box" class="verdict-box">
+        <div id="verdict-title" class="verdict-title">-</div>
+        <p id="verdict-sub" class="verdict-sub">-</p>
+      </div>
+      <div id="kpi-grid" class="kpi-grid"></div>
+      <div id="ribbon-section" class="ribbon-wrap">
+        <div id="ribbon" class="ribbon"></div>
+        <div id="ribbon-axis" class="ribbon-axis"></div>
+        <div id="ribbon-legend" class="legend"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="input-panel">
+      <h2>
+        <span id="input-heading">切分条件与子网需求</span>
+        <button type="button" class="btn" id="btn-add-row">+ 添加一行</button>
+      </h2>
+      <div id="split-controls" class="ctrl-grid">
+        <div class="field">
+          <label for="inp-parent">母网段（IPv4 CIDR）</label>
+          <input id="inp-parent" type="text" value="192.168.10.0/24" placeholder="例如 192.168.10.0/24" autocomplete="off">
+          <span class="hint">支持 /8 到 /30（云扣 5 模式到 /29）；若填主机 IP 会自动归并到网络地址。</span>
+        </div>
+        <div class="field">
+          <label for="sel-reserve">每段保留地址口径</label>
+          <select id="sel-reserve">
+            <option value="standard">标准扣 2（网络地址 + 广播地址）</option>
+            <option value="cloud5">云 VPC 常见扣 5（网络 + 网关/DNS/预留 + 广播）</option>
+          </select>
+          <span class="hint">不同云厂商保留位略有差异，可一键切换复核是否触发翻倍。</span>
+        </div>
+      </div>
+
+      <div id="clash-controls" class="ctrl-grid hidden">
+        <div class="field">
+          <label for="inp-check-parent">母网段边界（可选，留空只查两两重叠）</label>
+          <input id="inp-check-parent" type="text" value="10.20.0.0/22" placeholder="例如 10.20.0.0/22" autocomplete="off">
+          <span class="hint">填入后同时检查各段是否超出母网段，并可一键无冲突重排。</span>
+        </div>
+        <div class="field">
+          <label>核对说明</label>
+          <div class="hint" style="padding-top:6px;">对齐的 IPv4 CIDR 两两只会出现「互不相交 / 完全相同 / 严格包含」三种情况，下面会逐对标出重叠起止 IP 与地址数。</div>
+        </div>
+      </div>
+
+      <div id="rows-list" class="rows-list"></div>
+
+      <div class="toolbar">
+        <button type="button" class="btn" id="btn-save">保存到本机</button>
+        <button type="button" class="btn" id="btn-reset">恢复虚构示例</button>
+        <button type="button" class="btn" id="btn-import">导入 JSON 备份</button>
+        <input type="file" id="file-import" accept=".json,application/json" class="hidden">
+      </div>
+    </section>
+
+    <section class="panel" id="detail-panel">
+      <h2 id="detail-heading">逐段分配明细表</h2>
+      <div class="table-wrap" id="detail-table-wrap"></div>
+      <div id="free-section" style="margin-top:14px;">
+        <strong style="font-size:13px;">剩余空闲 CIDR 块（精确归并）：</strong>
+        <div id="free-chips" class="free-chips"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="sug-panel">
+      <h2>可执行下一步（点击直接改条件并重算）</h2>
+      <div id="sug-list" class="sug-list"></div>
+    </section>
+
+    <section class="panel" id="export-panel">
+      <h2>导出结果与本机备份</h2>
+      <div class="toolbar" style="margin-top:0;">
+        <button type="button" class="btn btn-primary" id="btn-exp-csv">下载 CSV 明细</button>
+        <button type="button" class="btn btn-primary" id="btn-exp-md">下载 Markdown 报告</button>
+        <button type="button" class="btn btn-primary" id="btn-exp-png">下载结果卡 PNG (1080×1350)</button>
+        <button type="button" class="btn" id="btn-exp-json">导出 JSON 备份</button>
+      </div>
+    </section>
+
+    <section class="panel bounds">
+      <h2>计算口径与边界</h2>
+      <ul>
+        <li>本页默认场景为虚构示例，仅作演示；所有计算与 <code>localStorage</code> 保存均在浏览器本机完成，不联网、不探测真实设备。</li>
+        <li>自动切分按所需主机数 + 保留位（标准扣 2 或云 VPC 扣 5）向上取最小 2 的幂，并按块大小降序紧排；在对齐前缀下，全部装下当且仅当各段块大小之和不超过母网段地址数。</li>
+        <li>仅支持 IPv4；不支持 IPv6、RFC 3021 <code>/31</code> 点对点自动切分、路由策略（BGP/OSPF）、VLAN ID 规划或防火墙 ACL 校验。</li>
+        <li>「云 VPC 扣 5」按首 4 尾 1（网络/网关/DNS/预留 + 广播）示意，实际可用地址范围请以对应云厂商或路由器文档为准。</li>
+      </ul>
+    </section>
+  </div>
+
+  <script>(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.AppCore = factory();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  var MAX_UINT32 = 4294967295;
+  var MAX_SUBNETS = 16;
+  var MAX_NAME_LEN = 40;
+  var MAX_HOSTS = 16777214;
+  var POW2 = [];
+  for (var p = 0; p <= 32; p++) POW2.push(Math.pow(2, p));
+
+  var PALETTE = [
+    '#2563eb', '#0f766e', '#d97706', '#7c3aed',
+    '#dc2626', '#0284c7', '#65a30d', '#c026d3',
+    '#ea580c', '#0d9488', '#4f46e5', '#b45309',
+    '#be123c', '#0369a1', '#4d7c0f', '#6d28d9'
+  ];
+
+  function intToIp(n) {
+    var v = Math.floor(n);
+    var o0 = Math.floor(v / 16777216) % 256;
+    var o1 = Math.floor(v / 65536) % 256;
+    var o2 = Math.floor(v / 256) % 256;
+    var o3 = v % 256;
+    return o0 + '.' + o1 + '.' + o2 + '.' + o3;
+  }
+
+  function hasLeadingZero(part) {
+    return part.length > 1 && part.charCodeAt(0) === 48;
+  }
+
+  function parseCidr(raw, opts) {
+    var o = opts || {};
+    var minPrefix = typeof o.minPrefix === 'number' ? o.minPrefix : 0;
+    var maxPrefix = typeof o.maxPrefix === 'number' ? o.maxPrefix : 32;
+    if (typeof raw !== 'string') {
+      return { ok: false, error: 'CIDR 必须是文本，例如 192.168.10.0/24' };
+    }
+    var s = raw.trim();
+    if (!s) {
+      return { ok: false, error: '请输入 CIDR 网段，例如 192.168.10.0/24' };
+    }
+    var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(s);
+    if (!m) {
+      return { ok: false, error: '格式无效「' + s + '」，请使用 IPv4/前缀，例如 192.168.10.0/24' };
+    }
+    var octs = [];
+    for (var i = 1; i <= 4; i++) {
+      if (hasLeadingZero(m[i])) {
+        return { ok: false, error: 'IP 段不允许前导零「' + m[i] + '」' };
+      }
+      var val = Number(m[i]);
+      if (!Number.isInteger(val) || val < 0 || val > 255) {
+        return { ok: false, error: 'IP 段超出 0–255 范围：「' + m[i] + '」' };
+      }
+      octs.push(val);
+    }
+    if (hasLeadingZero(m[5])) {
+      return { ok: false, error: '前缀长度不允许前导零「' + m[5] + '」' };
+    }
+    var prefix = Number(m[5]);
+    if (!Number.isInteger(prefix) || prefix < minPrefix || prefix > maxPrefix) {
+      return { ok: false, error: '前缀长度 /' + m[5] + ' 超出允许范围（/' + minPrefix + ' 到 /' + maxPrefix + '）' };
+    }
+    var ip = (((octs[0] * 256 + octs[1]) * 256 + octs[2]) * 256 + octs[3]);
+    var size = POW2[32 - prefix];
+    var net = Math.floor(ip / size) * size;
+    var broadcast = net + size - 1;
+    var maskInt = prefix === 0 ? 0 : (4294967296 - size);
+    var wildcardInt = size - 1;
+    return {
+      ok: true,
+      raw: s,
+      inputIp: intToIp(ip),
+      net: net,
+      broadcast: broadcast,
+      prefix: prefix,
+      size: size,
+      normalized: intToIp(net) + '/' + prefix,
+      netIp: intToIp(net),
+      broadcastIp: intToIp(broadcast),
+      mask: intToIp(maskInt),
+      wildcard: intToIp(wildcardInt),
+      wasHostBitsNonZero: ip !== net
+    };
+  }
+
+  function getReserveInfo(reserveMode) {
+    if (reserveMode === 'cloud5') {
+      return {
+        mode: 'cloud5',
+        overhead: 5,
+        minK: 3,
+        maxParentPrefix: 29,
+        frontReserve: 4,
+        backReserve: 1,
+        label: '云 VPC 常见扣 5（网络 + 网关/DNS/预留 + 广播）'
+      };
+    }
+    return {
+      mode: 'standard',
+      overhead: 2,
+      minK: 2,
+      maxParentPrefix: 30,
+      frontReserve: 1,
+      backReserve: 1,
+      label: '标准扣 2（网络地址 + 广播地址）'
+    };
+  }
+
+  function calcBlockForHosts(hosts, reserveMode) {
+    if (typeof hosts !== 'number' || !Number.isFinite(hosts) || !Number.isInteger(hosts) || hosts < 1 || hosts > MAX_HOSTS) {
+      return { ok: false, error: '所需主机数必须是 1 到 ' + MAX_HOSTS + ' 之间的整数' };
+    }
+    var rInfo = getReserveInfo(reserveMode);
+    var needed = hosts + rInfo.overhead;
+    var k = rInfo.minK;
+    while (k <= 24 && POW2[k] < needed) k++;
+    if (k > 24) {
+      return { ok: false, error: '单段所需主机数 ' + hosts + ' 加上保留位后超过 /8 上限' };
+    }
+    var size = POW2[k];
+    var prefix = 32 - k;
+    var usable = size - rInfo.overhead;
+    var spare = usable - hosts;
+    var prevSize = k > rInfo.minK ? POW2[k - 1] : null;
+    var prevUsable = prevSize !== null ? (prevSize - rInfo.overhead) : null;
+    var canHalve = prevUsable !== null && prevUsable >= 1 && hosts > prevUsable;
+    var cutToHalf = canHalve ? (hosts - prevUsable) : null;
+    var prevPrefix = canHalve ? (prefix + 1) : null;
+    var addToDouble = spare + 1;
+    return {
+      ok: true,
+      hosts: hosts,
+      k: k,
+      size: size,
+      prefix: prefix,
+      usable: usable,
+      spare: spare,
+      canHalve: canHalve,
+      cutToHalf: cutToHalf,
+      prevUsable: prevUsable,
+      prevSize: prevSize,
+      prevPrefix: prevPrefix,
+      addToDouble: addToDouble
+    };
+  }
+
+  function decomposeRangeToCidrs(start, end) {
+    if (start > end || start < 0 || end > MAX_UINT32) return [];
+    var blocks = [];
+    var pos = start;
+    while (pos <= end) {
+      var maxK = 0;
+      for (var k = 0; k <= 32; k++) {
+        var sz = POW2[k];
+        if (pos % sz !== 0) break;
+        if (pos + sz - 1 > end) break;
+        maxK = k;
+      }
+      var blockSize = POW2[maxK];
+      var prefix = 32 - maxK;
+      blocks.push({
+        cidr: intToIp(pos) + '/' + prefix,
+        net: pos,
+        broadcast: pos + blockSize - 1,
+        netIp: intToIp(pos),
+        broadcastIp: intToIp(pos + blockSize - 1),
+        prefix: prefix,
+        size: blockSize
+      });
+      pos += blockSize;
+    }
+    return blocks;
+  }
+
+  function nextPow2(n) {
+    var k = 0;
+    while (k <= 32 && POW2[k] < n) k++;
+    return k <= 32 ? { k: k, size: POW2[k] } : null;
+  }
+
+  function defaultState() {
+    return {
+      mode: 'split',
+      parentCidr: '192.168.10.0/24',
+      reserveMode: 'standard',
+      subnets: [
+        { name: '办公区 Wi-Fi', hosts: 63 },
+        { name: '开发测试区', hosts: 50 },
+        { name: '服务器机柜', hosts: 28 },
+        { name: '访客与打印', hosts: 28 }
+      ],
+      checkParentCidr: '10.20.0.0/22',
+      checkItems: [
+        { name: '核心业务', cidr: '10.20.0.0/24' },
+        { name: '灰度环境', cidr: '10.20.0.128/25' },
+        { name: '运维跳板', cidr: '10.20.1.0/25' },
+        { name: '外部测试', cidr: '10.20.4.0/25' }
+      ]
+    };
+  }
+
+  function computeSplit(input) {
+    var errors = [];
+    if (!input || typeof input !== 'object') {
+      return { ok: false, errors: ['输入参数无效'] };
+    }
+    var reserveMode = input.reserveMode === 'cloud5' ? 'cloud5' : (input.reserveMode === 'standard' ? 'standard' : null);
+    if (!reserveMode) {
+      return { ok: false, errors: ['保留地址口径必须是 standard 或 cloud5'] };
+    }
+    var rInfo = getReserveInfo(reserveMode);
+    var parent = parseCidr(input.parentCidr, { minPrefix: 8, maxPrefix: rInfo.maxParentPrefix });
+    if (!parent.ok) { errors.push('母网段：' + parent.error); }
+
+    var rawList = Array.isArray(input.subnets) ? input.subnets : [];
+    if (rawList.length < 1 || rawList.length > MAX_SUBNETS) {
+      errors.push('子网数量须在 1 到 ' + MAX_SUBNETS + ' 之间');
+    }
+
+    var parsedRows = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var row = rawList[i] || {};
+      var rawName = typeof row.name === 'string' ? row.name.trim() : '';
+      if (rawName.length > MAX_NAME_LEN) {
+        errors.push('第 ' + (i + 1) + ' 行名称超过 ' + MAX_NAME_LEN + ' 字上限');
+      }
+      var name = rawName || ('子网 #' + (i + 1));
+      var hostsNum = typeof row.hosts === 'number' ? row.hosts : Number(String(row.hosts || '').trim());
+      var blk = calcBlockForHosts(hostsNum, reserveMode);
+      if (!blk.ok) {
+        errors.push('第 ' + (i + 1) + ' 行「' + name + '」：' + blk.error);
+      } else {
+        parsedRows.push({
+          origIndex: i,
+          name: name,
+          color: PALETTE[i % PALETTE.length],
+          hosts: blk.hosts,
+          k: blk.k,
+          size: blk.size,
+          prefix: blk.prefix,
+          usable: blk.usable,
+          spare: blk.spare,
+          canHalve: blk.canHalve,
+          cutToHalf: blk.cutToHalf,
+          prevUsable: blk.prevUsable,
+          prevSize: blk.prevSize,
+          prevPrefix: blk.prevPrefix,
+          addToDouble: blk.addToDouble
+        });
+      }
+    }
+
+    if (errors.length > 0) {
+      return { ok: false, errors: errors };
+    }
+
+    var sorted = parsedRows.slice().sort(function (a, b) {
+      if (b.size !== a.size) return b.size - a.size;
+      return a.origIndex - b.origIndex;
+    });
+
+    var cursor = parent.net;
+    var allocatedTotal = 0;
+    var requiredTotal = 0;
+    var requestedHostsTotal = 0;
+    var usableHostsTotal = 0;
+    var overflowCount = 0;
+    var results = [];
+
+    for (var j = 0; j < sorted.length; j++) {
+      var it = sorted[j];
+      requiredTotal += it.size;
+      requestedHostsTotal += it.hosts;
+      var fits = (cursor + it.size - 1) <= parent.broadcast;
+      if (fits) {
+        var net = cursor;
+        var broadcast = net + it.size - 1;
+        var firstUsable = net + rInfo.frontReserve;
+        var lastUsable = broadcast - rInfo.backReserve;
+        var maskInt = 4294967296 - it.size;
+        allocatedTotal += it.size;
+        usableHostsTotal += it.usable;
+        cursor += it.size;
+        results.push({
+          origIndex: it.origIndex,
+          order: j + 1,
+          name: it.name,
+          color: it.color,
+          hosts: it.hosts,
+          fits: true,
+          cidr: intToIp(net) + '/' + it.prefix,
+          net: net,
+          broadcast: broadcast,
+          netIp: intToIp(net),
+          broadcastIp: intToIp(broadcast),
+          firstUsableIp: intToIp(firstUsable),
+          lastUsableIp: intToIp(lastUsable),
+          mask: intToIp(maskInt),
+          prefix: it.prefix,
+          size: it.size,
+          usable: it.usable,
+          spare: it.spare,
+          canHalve: it.canHalve,
+          cutToHalf: it.cutToHalf,
+          prevUsable: it.prevUsable,
+          prevSize: it.prevSize,
+          prevPrefix: it.prevPrefix,
+          addToDouble: it.addToDouble,
+          sharePct: (it.size / parent.size) * 100,
+          hostUtilPct: (it.hosts / it.usable) * 100
+        });
+      } else {
+        overflowCount++;
+        results.push({
+          origIndex: it.origIndex,
+          order: j + 1,
+          name: it.name,
+          color: it.color,
+          hosts: it.hosts,
+          fits: false,
+          cidr: '未分配（空间不足）',
+          net: null,
+          broadcast: null,
+          netIp: '-',
+          broadcastIp: '-',
+          firstUsableIp: '-',
+          lastUsableIp: '-',
+          mask: intToIp(4294967296 - it.size),
+          prefix: it.prefix,
+          size: it.size,
+          usable: it.usable,
+          spare: it.spare,
+          canHalve: it.canHalve,
+          cutToHalf: it.cutToHalf,
+          prevUsable: it.prevUsable,
+          prevSize: it.prevSize,
+          prevPrefix: it.prevPrefix,
+          addToDouble: it.addToDouble,
+          sharePct: (it.size / parent.size) * 100,
+          hostUtilPct: (it.hosts / it.usable) * 100
+        });
+      }
+    }
+
+    var freeBlocks = cursor <= parent.broadcast ? decomposeRangeToCidrs(cursor, parent.broadcast) : [];
+    var freeTotal = parent.size - allocatedTotal;
+    var allFit = overflowCount === 0;
+    var shortfall = allFit ? 0 : (requiredTotal - parent.size);
+
+    var minPow = nextPow2(Math.max(requiredTotal, POW2[rInfo.minK]));
+    var minParentPrefix = (minPow && minPow.k <= 24) ? (32 - minPow.k) : null;
+    var minParentSize = minParentPrefix !== null ? POW2[32 - minParentPrefix] : null;
+    var minParentCidr = null;
+    if (minParentPrefix !== null) {
+      var alignedNet = Math.floor(parent.net / minParentSize) * minParentSize;
+      minParentCidr = intToIp(alignedNet) + '/' + minParentPrefix;
+    }
+
+    var suggestions = [];
+    if (!allFit && minParentCidr) {
+      suggestions.push({
+        id: 'expand-parent',
+        kind: 'expand_parent',
+        title: '扩大母网段到 ' + minParentCidr,
+        detail: '当前母网段共 ' + parent.size + ' 个地址，全部装下至少需要 ' + requiredTotal + ' 个地址（最小合规母网段 ' + minParentCidr + '，共 ' + minParentSize + ' 地址）。',
+        payload: { parentCidr: minParentCidr }
+      });
+    }
+
+    var halveCandidates = results.filter(function (r) {
+      return r.canHalve && r.cutToHalf <= Math.max(4, Math.ceil(r.prevUsable * 0.15));
+    }).sort(function (a, b) {
+      if (a.cutToHalf !== b.cutToHalf) return a.cutToHalf - b.cutToHalf;
+      return b.size - a.size;
+    });
+    for (var h = 0; h < Math.min(2, halveCandidates.length); h++) {
+      var hc = halveCandidates[h];
+      suggestions.push({
+        id: 'halve-' + hc.origIndex,
+        kind: 'trim_hosts',
+        title: '把「' + hc.name + '」从 ' + hc.hosts + ' 台压到 ' + hc.prevUsable + ' 台',
+        detail: '只减少 ' + hc.cutToHalf + ' 台，就能从 /' + hc.prefix + '（' + hc.size + ' 地址）缩到 /' + hc.prevPrefix + '（' + hc.prevSize + ' 地址），立省 ' + (hc.size - hc.prevSize) + ' 个地址。',
+        payload: { origIndex: hc.origIndex, hosts: hc.prevUsable }
+      });
+    }
+
+    if (reserveMode === 'standard') {
+      suggestions.push({
+        id: 'switch-cloud5',
+        kind: 'switch_reserve',
+        title: '切到「云 VPC 扣 5」口径复核',
+        detail: '如果你要部署在常见云平台 VPC（每段多留网关/DNS/预留共 5 个地址），可一键切换看是否触发翻倍或溢出。',
+        payload: { reserveMode: 'cloud5' }
+      });
+    } else {
+      suggestions.push({
+        id: 'switch-standard',
+        kind: 'switch_reserve',
+        title: '切回「标准扣 2」口径',
+        detail: '普通局域网或自建路由通常只扣网络地址和广播地址共 2 个，切回可释放部分容量。',
+        payload: { reserveMode: 'standard' }
+      });
+    }
+
+    return {
+      ok: true,
+      mode: 'split',
+      parent: parent,
+      reserveInfo: rInfo,
+      allFit: allFit,
+      overflowCount: overflowCount,
+      shortfall: shortfall,
+      allocatedTotal: allocatedTotal,
+      requiredTotal: requiredTotal,
+      freeTotal: freeTotal,
+      requestedHostsTotal: requestedHostsTotal,
+      usableHostsTotal: usableHostsTotal,
+      allocatedPct: (allocatedTotal / parent.size) * 100,
+      hostEfficiencyPct: (requestedHostsTotal / parent.size) * 100,
+      minParentPrefix: minParentPrefix,
+      minParentCidr: minParentCidr,
+      minParentSize: minParentSize,
+      subnets: results,
+      freeBlocks: freeBlocks,
+      suggestions: suggestions
+    };
+  }
+
+  function computeClash(input) {
+    var errors = [];
+    if (!input || typeof input !== 'object') {
+      return { ok: false, errors: ['输入参数无效'] };
+    }
+    var parent = null;
+    var rawParent = typeof input.checkParentCidr === 'string' ? input.checkParentCidr.trim() : '';
+    if (rawParent) {
+      var pRes = parseCidr(rawParent, { minPrefix: 0, maxPrefix: 32 });
+      if (!pRes.ok) {
+        errors.push('母网段边界：' + pRes.error);
+      } else {
+        parent = pRes;
+      }
+    }
+
+    var rawItems = Array.isArray(input.checkItems) ? input.checkItems : [];
+    if (rawItems.length < 2 || rawItems.length > MAX_SUBNETS) {
+      errors.push('撞车检查需要 2 到 ' + MAX_SUBNETS + ' 条网段');
+    }
+
+    var items = [];
+    for (var i = 0; i < rawItems.length; i++) {
+      var row = rawItems[i] || {};
+      var rawName = typeof row.name === 'string' ? row.name.trim() : '';
+      if (rawName.length > MAX_NAME_LEN) {
+        errors.push('第 ' + (i + 1) + ' 行名称超过 ' + MAX_NAME_LEN + ' 字上限');
+      }
+      var name = rawName || ('网段 #' + (i + 1));
+      var cRes = parseCidr(row.cidr, { minPrefix: 0, maxPrefix: 32 });
+      if (!cRes.ok) {
+        errors.push('第 ' + (i + 1) + ' 行「' + name + '」：' + cRes.error);
+      } else {
+        items.push({
+          origIndex: i,
+          name: name,
+          color: PALETTE[i % PALETTE.length],
+          cidr: cRes.normalized,
+          raw: cRes.raw,
+          net: cRes.net,
+          broadcast: cRes.broadcast,
+          netIp: cRes.netIp,
+          broadcastIp: cRes.broadcastIp,
+          prefix: cRes.prefix,
+          size: cRes.size,
+          mask: cRes.mask,
+          wasHostBitsNonZero: cRes.wasHostBitsNonZero,
+          outOfParent: parent ? (cRes.net < parent.net || cRes.broadcast > parent.broadcast) : false,
+          conflictCount: 0
+        });
+      }
+    }
+
+    if (errors.length > 0) {
+      return { ok: false, errors: errors };
+    }
+
+    var conflicts = [];
+    for (var a = 0; a < items.length; a++) {
+      for (var b = a + 1; b < items.length; b++) {
+        var ia = items[a];
+        var ib = items[b];
+        var ovStart = Math.max(ia.net, ib.net);
+        var ovEnd = Math.min(ia.broadcast, ib.broadcast);
+        if (ovStart <= ovEnd) {
+          var relation = 'overlap';
+          if (ia.net === ib.net && ia.broadcast === ib.broadcast) {
+            relation = 'identical';
+          } else if (ia.net <= ib.net && ia.broadcast >= ib.broadcast) {
+            relation = 'a_contains_b';
+          } else if (ib.net <= ia.net && ib.broadcast >= ia.broadcast) {
+            relation = 'b_contains_a';
+          }
+          ia.conflictCount++;
+          ib.conflictCount++;
+          conflicts.push({
+            aIndex: a,
+            bIndex: b,
+            aName: ia.name,
+            bName: ib.name,
+            aCidr: ia.cidr,
+            bCidr: ib.cidr,
+            relation: relation,
+            overlapStartIp: intToIp(ovStart),
+            overlapEndIp: intToIp(ovEnd),
+            overlapCount: ovEnd - ovStart + 1
+          });
+        }
+      }
+    }
+
+    var outOfParentItems = items.filter(function (x) { return x.outOfParent; });
+    var totalSize = items.reduce(function (acc, x) { return acc + x.size; }, 0);
+
+    // Compute non-overlapping repack proposal if parent exists or from min net
+    var repackBaseNet = parent ? parent.net : items.reduce(function (m, x) { return Math.min(m, x.net); }, MAX_UINT32);
+    var repackMinPow = nextPow2(totalSize);
+    var repackPrefix = (repackMinPow && repackMinPow.k <= 24) ? (32 - repackMinPow.k) : null;
+    var repackTargetParent = parent;
+    var repackFitsParent = parent ? (totalSize <= parent.size) : true;
+    if (!repackTargetParent && repackPrefix !== null) {
+      var sz = POW2[32 - repackPrefix];
+      var aligned = Math.floor(repackBaseNet / sz) * sz;
+      repackTargetParent = parseCidr(intToIp(aligned) + '/' + repackPrefix, { minPrefix: 0, maxPrefix: 32 });
+    }
+
+    var repackItems = null;
+    if (repackTargetParent && repackFitsParent) {
+      var sorted = items.slice().sort(function (x, y) {
+        if (y.size !== x.size) return y.size - x.size;
+        return x.origIndex - y.origIndex;
+      });
+      var cur = repackTargetParent.net;
+      var mapped = new Array(items.length);
+      var okPack = true;
+      for (var k = 0; k < sorted.length; k++) {
+        var s = sorted[k];
+        if (cur + s.size - 1 > repackTargetParent.broadcast) {
+          okPack = false;
+          break;
+        }
+        mapped[s.origIndex] = { name: s.name, cidr: intToIp(cur) + '/' + s.prefix };
+        cur += s.size;
+      }
+      if (okPack) repackItems = mapped;
+    }
+
+    var suggestions = [];
+    if ((conflicts.length > 0 || outOfParentItems.length > 0) && repackItems) {
+      suggestions.push({
+        id: 'repack-clash',
+        kind: 'repack_clash',
+        title: '按原大小无冲突重排到 ' + repackTargetParent.normalized + ' 内',
+        detail: '保持各段前缀大小不变，从大到小重新对齐排布，立即消除 ' + conflicts.length + ' 组撞车与 ' + outOfParentItems.length + ' 处越界。',
+        payload: { checkItems: repackItems, checkParentCidr: repackTargetParent.normalized }
+      });
+    } else if (parent && !repackFitsParent && repackPrefix !== null) {
+      var needSz = POW2[32 - repackPrefix];
+      var alignedParent = intToIp(Math.floor(parent.net / needSz) * needSz) + '/' + repackPrefix;
+      suggestions.push({
+        id: 'expand-check-parent',
+        kind: 'expand_check_parent',
+        title: '母网段至少需扩大到 ' + alignedParent,
+        detail: '各段地址总计 ' + totalSize + '，超出当前母网段容量 ' + parent.size + '，先扩大边界再重排。',
+        payload: { checkParentCidr: alignedParent }
+      });
+    }
+
+    return {
+      ok: true,
+      mode: 'clash',
+      parent: parent,
+      items: items,
+      conflicts: conflicts,
+      outOfParentItems: outOfParentItems,
+      totalSize: totalSize,
+      isClean: conflicts.length === 0 && outOfParentItems.length === 0,
+      repackItems: repackItems,
+      suggestions: suggestions
+    };
+  }
+
+  function escapeCsv(val) {
+    var s = String(val === null || val === undefined ? '' : val);
+    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function exportCsv(result) {
+    if (!result || !result.ok) return '';
+    var lines = [];
+    if (result.mode === 'split') {
+      lines.push(['分配序号', '子网名称', '需求主机', '分配CIDR', '子网掩码', '总地址数', '可用主机', '闲置主机', '可用范围', '广播地址', '状态'].map(escapeCsv).join(','));
+      for (var i = 0; i < result.subnets.length; i++) {
+        var s = result.subnets[i];
+        lines.push([
+          s.order, s.name, s.hosts, s.cidr, s.mask, s.size, s.usable, s.spare,
+          s.fits ? (s.firstUsableIp + ' - ' + s.lastUsableIp) : '-',
+          s.broadcastIp, s.fits ? '已分配' : '空间不足'
+        ].map(escapeCsv).join(','));
+      }
+      for (var f = 0; f < result.freeBlocks.length; f++) {
+        var fb = result.freeBlocks[f];
+        lines.push([
+          '空闲' + (f + 1), '未分配空闲块', 0, fb.cidr, intToIp(4294967296 - fb.size),
+          fb.size, Math.max(0, fb.size - result.reserveInfo.overhead), '-',
+          fb.netIp + ' - ' + fb.broadcastIp, fb.broadcastIp, '空闲'
+        ].map(escapeCsv).join(','));
+      }
+    } else {
+      lines.push(['序号', '网段名称', '归一化CIDR', '起始IP', '结束IP', '地址数', '冲突数', '是否越界'].map(escapeCsv).join(','));
+      for (var j = 0; j < result.items.length; j++) {
+        var it = result.items[j];
+        lines.push([
+          j + 1, it.name, it.cidr, it.netIp, it.broadcastIp, it.size, it.conflictCount, it.outOfParent ? '越界' : '正常'
+        ].map(escapeCsv).join(','));
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  function exportMarkdown(result) {
+    if (!result || !result.ok) return '';
+    var out = [];
+    out.push('# 网段别打架 · IPv4 子网划分报告');
+    out.push('');
+    if (result.mode === 'split') {
+      out.push('- 模式：按主机数自动切分（VLSM）');
+      out.push('- 母网段：`' + result.parent.normalized + '`（共 ' + result.parent.size + ' 地址，' + result.parent.netIp + ' – ' + result.parent.broadcastIp + '）');
+      out.push('- 保留口径：' + result.reserveInfo.label);
+      out.push('- 总体结论：' + (result.allFit ? '全部装下' : ('空间不足，缺口 ' + result.shortfall + ' 地址')) + '；已分配 ' + result.allocatedTotal + '/' + result.parent.size + '（' + result.allocatedPct.toFixed(1) + '%），剩余 ' + result.freeTotal + ' 地址，需求主机合计 ' + result.requestedHostsTotal + ' 台。');
+      out.push('');
+      out.push('| 顺序 | 子网名称 | 需求主机 | 分配 CIDR | 掩码 | 可用范围 | 可用/闲置 |');
+      out.push('|---|---|---:|---|---|---|---:|');
+      for (var i = 0; i < result.subnets.length; i++) {
+        var s = result.subnets[i];
+        out.push('| ' + s.order + ' | ' + s.name.replace(/\|/g, '/') + ' | ' + s.hosts + ' | `' + s.cidr + '` | `' + s.mask + '` | ' + (s.fits ? (s.firstUsableIp + ' – ' + s.lastUsableIp) : '未分配') + ' | ' + s.usable + ' / ' + s.spare + ' |');
+      }
+      if (result.freeBlocks.length > 0) {
+        out.push('');
+        out.push('## 剩余空闲 CIDR 块');
+        for (var f = 0; f < result.freeBlocks.length; f++) {
+          out.push('- `' + result.freeBlocks[f].cidr + '`（' + result.freeBlocks[f].size + ' 地址）');
+        }
+      }
+    } else {
+      out.push('- 模式：已有网段撞车核对');
+      out.push('- 母网段边界：' + (result.parent ? ('`' + result.parent.normalized + '`') : '未限制'));
+      out.push('- 核对结论：' + (result.isClean ? '无重叠、无越界' : ('发现 ' + result.conflicts.length + ' 组重叠，' + result.outOfParentItems.length + ' 处越界')) + '。');
+      out.push('');
+      out.push('| 序号 | 名称 | CIDR | 起止范围 | 地址数 | 状态 |');
+      out.push('|---|---|---|---|---:|---|');
+      for (var j = 0; j < result.items.length; j++) {
+        var it = result.items[j];
+        var st = (it.conflictCount > 0 ? ('冲突×' + it.conflictCount) : '无冲突') + (it.outOfParent ? ' / 越界' : '');
+        out.push('| ' + (j + 1) + ' | ' + it.name.replace(/\|/g, '/') + ' | `' + it.cidr + '` | ' + it.netIp + ' – ' + it.broadcastIp + ' | ' + it.size + ' | ' + st + ' |');
+      }
+      if (result.conflicts.length > 0) {
+        out.push('');
+        out.push('## 重叠明细');
+        for (var c = 0; c < result.conflicts.length; c++) {
+          var cf = result.conflicts[c];
+          out.push('- 「' + cf.aName + '」（`' + cf.aCidr + '`）与「' + cf.bName + '」（`' + cf.bCidr + '`）重叠 ' + cf.overlapCount + ' 地址：`' + cf.overlapStartIp + ' – ' + cf.overlapEndIp + '`');
+        }
+      }
+    }
+    out.push('');
+    out.push('> 说明：仅做 IPv4 数学算术与边界核对；默认数据为虚构示例；不联网扫描设备，不替代云平台/路由器的具体保留地址规范。');
+    return out.join('\n') + '\n';
+  }
+
+  return {
+    MAX_SUBNETS: MAX_SUBNETS,
+    MAX_NAME_LEN: MAX_NAME_LEN,
+    MAX_HOSTS: MAX_HOSTS,
+    PALETTE: PALETTE,
+    intToIp: intToIp,
+    parseCidr: parseCidr,
+    getReserveInfo: getReserveInfo,
+    calcBlockForHosts: calcBlockForHosts,
+    decomposeRangeToCidrs: decomposeRangeToCidrs,
+    defaultState: defaultState,
+    computeSplit: computeSplit,
+    computeClash: computeClash,
+    exportCsv: exportCsv,
+    exportMarkdown: exportMarkdown
+  };
+});
+</script>
+  <script>(function () {
+  'use strict';
+  var Core = window.AppCore;
+  var STORAGE_KEY = 'subnet_split_v1';
+
+  var state = loadSavedState() || Core.defaultState();
+  var undoSnapshot = null;
+  var lastResult = null;
+  var flashNotice = '';
+
+  var els = {
+    tabSplit: document.getElementById('tab-split'),
+    tabClash: document.getElementById('tab-clash'),
+    errorBanner: document.getElementById('error-banner'),
+    noticeBar: document.getElementById('notice-bar'),
+    resultPanel: document.getElementById('result-panel'),
+    resultHeading: document.getElementById('result-heading'),
+    btnUndo: document.getElementById('btn-undo'),
+    verdictBox: document.getElementById('verdict-box'),
+    verdictTitle: document.getElementById('verdict-title'),
+    verdictSub: document.getElementById('verdict-sub'),
+    kpiGrid: document.getElementById('kpi-grid'),
+    ribbonSection: document.getElementById('ribbon-section'),
+    ribbon: document.getElementById('ribbon'),
+    ribbonAxis: document.getElementById('ribbon-axis'),
+    ribbonLegend: document.getElementById('ribbon-legend'),
+    inputHeading: document.getElementById('input-heading'),
+    splitControls: document.getElementById('split-controls'),
+    clashControls: document.getElementById('clash-controls'),
+    inpParent: document.getElementById('inp-parent'),
+    selReserve: document.getElementById('sel-reserve'),
+    inpCheckParent: document.getElementById('inp-check-parent'),
+    rowsList: document.getElementById('rows-list'),
+    btnAddRow: document.getElementById('btn-add-row'),
+    btnSave: document.getElementById('btn-save'),
+    btnReset: document.getElementById('btn-reset'),
+    btnImport: document.getElementById('btn-import'),
+    fileImport: document.getElementById('file-import'),
+    detailPanel: document.getElementById('detail-panel'),
+    detailHeading: document.getElementById('detail-heading'),
+    detailTableWrap: document.getElementById('detail-table-wrap'),
+    freeSection: document.getElementById('free-section'),
+    freeChips: document.getElementById('free-chips'),
+    sugPanel: document.getElementById('sug-panel'),
+    sugList: document.getElementById('sug-list'),
+    btnExpCsv: document.getElementById('btn-exp-csv'),
+    btnExpMd: document.getElementById('btn-exp-md'),
+    btnExpPng: document.getElementById('btn-exp-png'),
+    btnExpJson: document.getElementById('btn-exp-json')
+  };
+
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function cloneState(st) {
+    return JSON.parse(JSON.stringify(st));
+  }
+
+  function validateImportedState(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    var def = Core.defaultState();
+    var mode = obj.mode === 'clash' ? 'clash' : 'split';
+    var reserveMode = obj.reserveMode === 'cloud5' ? 'cloud5' : 'standard';
+    var parentCidr = typeof obj.parentCidr === 'string' ? obj.parentCidr : def.parentCidr;
+    var checkParentCidr = typeof obj.checkParentCidr === 'string' ? obj.checkParentCidr : def.checkParentCidr;
+    var subnets = Array.isArray(obj.subnets) && obj.subnets.length >= 1 && obj.subnets.length <= Core.MAX_SUBNETS
+      ? obj.subnets.map(function (s) {
+          return { name: String((s && s.name) || ''), hosts: (s && s.hosts !== undefined) ? s.hosts : 1 };
+        })
+      : def.subnets;
+    var checkItems = Array.isArray(obj.checkItems) && obj.checkItems.length >= 2 && obj.checkItems.length <= Core.MAX_SUBNETS
+      ? obj.checkItems.map(function (c) {
+          return { name: String((c && c.name) || ''), cidr: String((c && c.cidr) || '') };
+        })
+      : def.checkItems;
+    var candidate = {
+      mode: mode,
+      parentCidr: parentCidr,
+      reserveMode: reserveMode,
+      subnets: subnets,
+      checkParentCidr: checkParentCidr,
+      checkItems: checkItems
+    };
+    var testRes = mode === 'split' ? Core.computeSplit(candidate) : Core.computeClash(candidate);
+    if (!testRes.ok) return null;
+    return candidate;
+  }
+
+  function loadSavedState() {
+    try {
+      var raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      return validateImportedState(JSON.parse(raw));
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function persistState() {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function setNotice(msg) {
+    flashNotice = msg || '';
+    if (flashNotice) {
+      els.noticeBar.textContent = flashNotice;
+      els.noticeBar.classList.remove('hidden');
+    } else {
+      els.noticeBar.classList.add('hidden');
+    }
+  }
+
+  function syncControlsFromState() {
+    els.tabSplit.classList.toggle('active', state.mode === 'split');
+    els.tabSplit.setAttribute('aria-selected', state.mode === 'split' ? 'true' : 'false');
+    els.tabClash.classList.toggle('active', state.mode === 'clash');
+    els.tabClash.setAttribute('aria-selected', state.mode === 'clash' ? 'true' : 'false');
+
+    els.splitControls.classList.toggle('hidden', state.mode !== 'split');
+    els.clashControls.classList.toggle('hidden', state.mode !== 'clash');
+    els.inpParent.value = state.parentCidr;
+    els.selReserve.value = state.reserveMode;
+    els.inpCheckParent.value = state.checkParentCidr;
+    els.inputHeading.textContent = state.mode === 'split' ? '切分条件与子网需求（1–16 组）' : '已有网段列表（2–16 条）';
+    els.btnUndo.classList.toggle('hidden', !undoSnapshot);
+    renderRows();
+  }
+
+  function renderRows() {
+    var list = state.mode === 'split' ? state.subnets : state.checkItems;
+    var html = [];
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var minLen = state.mode === 'split' ? 1 : 2;
+      var disDel = list.length <= minLen ? ' disabled' : '';
+      if (state.mode === 'split') {
+        html.push(
+          '<div class="row-item" data-idx="' + i + '">' +
+            '<span class="row-idx">' + (i + 1) + '</span>' +
+            '<input class="inp-name" type="text" maxlength="40" data-field="name" value="' + esc(item.name) + '" placeholder="子网名称" aria-label="第' + (i + 1) + '个子网名称">' +
+            '<input class="inp-val mono" type="number" min="1" max="16777214" step="1" data-field="hosts" value="' + esc(item.hosts) + '" placeholder="主机数" aria-label="第' + (i + 1) + '个子网主机数">' +
+            '<button type="button" class="btn btn-danger btn-del" data-action="del"' + disDel + '>删除</button>' +
+          '</div>'
+        );
+      } else {
+        html.push(
+          '<div class="row-item" data-idx="' + i + '">' +
+            '<span class="row-idx">' + (i + 1) + '</span>' +
+            '<input class="inp-name" type="text" maxlength="40" data-field="name" value="' + esc(item.name) + '" placeholder="网段名称" aria-label="第' + (i + 1) + '个网段名称">' +
+            '<input class="inp-val mono" type="text" data-field="cidr" value="' + esc(item.cidr) + '" placeholder="例如 10.20.0.0/24" aria-label="第' + (i + 1) + '个网段CIDR">' +
+            '<button type="button" class="btn btn-danger btn-del" data-action="del"' + disDel + '>删除</button>' +
+          '</div>'
+        );
+      }
+    }
+    els.rowsList.innerHTML = html.join('');
+    els.btnAddRow.disabled = list.length >= Core.MAX_SUBNETS;
+  }
+
+  function setExportsEnabled(enabled) {
+    els.btnExpCsv.disabled = !enabled;
+    els.btnExpMd.disabled = !enabled;
+    els.btnExpPng.disabled = !enabled;
+    els.btnExpJson.disabled = !enabled;
+  }
+
+  function render() {
+    var res = state.mode === 'split' ? Core.computeSplit(state) : Core.computeClash(state);
+    lastResult = res;
+
+    if (!res.ok) {
+      els.errorBanner.innerHTML = '<strong>输入有误，已暂停重算与导出：</strong><ul>' +
+        res.errors.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') +
+        '</ul>';
+      els.errorBanner.classList.remove('hidden');
+      els.resultPanel.classList.add('stale');
+      els.detailPanel.classList.add('stale');
+      els.sugPanel.classList.add('stale');
+      setExportsEnabled(false);
+      return;
+    }
+
+    els.errorBanner.classList.add('hidden');
+    els.resultPanel.classList.remove('stale');
+    els.detailPanel.classList.remove('stale');
+    els.sugPanel.classList.remove('stale');
+    setExportsEnabled(true);
+    persistState();
+
+    if (res.mode === 'split') {
+      renderSplitResult(res);
+    } else {
+      renderClashResult(res);
+    }
+  }
+
+  function renderSplitResult(res) {
+    els.resultHeading.textContent = '地址空间条带图与分配结论';
+    els.detailHeading.textContent = '逐段分配明细表（按块大小降序对齐）';
+    els.freeSection.classList.remove('hidden');
+    els.ribbonSection.classList.remove('hidden');
+
+    var normHint = res.parent.wasHostBitsNonZero
+      ? ('（已自动将主机地址 ' + res.parent.inputIp + ' 归并到网络地址 ' + res.parent.normalized + '）') : '';
+
+    els.verdictBox.className = 'verdict-box' + (res.allFit ? (res.freeTotal === 0 ? ' is-warn' : '') : ' is-err');
+    if (res.allFit) {
+      els.verdictTitle.textContent = res.freeTotal === 0
+        ? ('全部 ' + res.subnets.length + ' 段刚好装满 ' + res.parent.normalized + '（无剩余扩容空间）')
+        : ('全部 ' + res.subnets.length + ' 段互不打架，剩余 ' + res.freeTotal + ' 个空闲地址');
+      els.verdictSub.textContent = '需求合计 ' + res.requestedHostsTotal + ' 台主机，分配 ' + res.allocatedTotal + '/' + res.parent.size + ' 地址（占母网段 ' + res.allocatedPct.toFixed(1) + '%，主机实占 ' + res.hostEfficiencyPct.toFixed(1) + '%）。' + normHint;
+    } else {
+      els.verdictTitle.textContent = '空间装不下：' + res.overflowCount + ' 个子网放不进 ' + res.parent.normalized + '（差 ' + res.shortfall + ' 个地址）';
+      els.verdictSub.textContent = '共需 ' + res.requiredTotal + ' 个地址，母网段仅有 ' + res.parent.size + ' 个；至少需要扩大到 ' + (res.minParentCidr || '更大网段') + '。' + normHint;
+    }
+
+    els.kpiGrid.innerHTML = [
+      { l: '母网段容量', v: res.parent.size.toLocaleString(), n: res.parent.normalized },
+      { l: '已分配地址', v: res.allocatedTotal.toLocaleString(), n: res.allocatedPct.toFixed(1) + '% 占用' },
+      { l: '剩余空闲', v: res.freeTotal.toLocaleString(), n: res.freeBlocks.length + ' 个空闲 CIDR' },
+      { l: '需求 / 可用主机', v: res.requestedHostsTotal + ' / ' + res.usableHostsTotal, n: res.reserveInfo.mode === 'cloud5' ? '云 VPC 扣 5' : '标准扣 2' }
+    ].map(function (k) {
+      return '<div class="kpi"><div class="kpi-label">' + esc(k.l) + '</div><div class="kpi-val">' + esc(k.v) + '</div><div class="kpi-note">' + esc(k.n) + '</div></div>';
+    }).join('');
+
+    var segs = [];
+    var leg = [];
+    for (var i = 0; i < res.subnets.length; i++) {
+      var s = res.subnets[i];
+      if (s.fits) {
+        var pct = (s.size / res.parent.size) * 100;
+        segs.push('<div class="ribbon-seg" style="width:' + pct.toFixed(4) + '%;background:' + s.color + ';" title="' + esc(s.name + ' ' + s.cidr) + '">' + (pct >= 10 ? ('/' + s.prefix) : '') + '</div>');
+      }
+      leg.push('<span class="legend-item"><span class="dot" style="background:' + s.color + ';"></span><span class="legend-text">' + esc(s.name) + ' (' + (s.fits ? esc(s.cidr) : '溢出') + ')</span></span>');
+    }
+    if (res.freeTotal > 0) {
+      var fpct = (res.freeTotal / res.parent.size) * 100;
+      segs.push('<div class="ribbon-seg free" style="width:' + fpct.toFixed(4) + '%;" title="空闲 ' + res.freeTotal + ' 地址">' + (fpct >= 12 ? ('空闲 ' + res.freeTotal) : '') + '</div>');
+      leg.push('<span class="legend-item"><span class="dot" style="background:#d1d5db;"></span><span class="legend-text">未分配空闲 (' + res.freeTotal + ' 地址)</span></span>');
+    }
+    els.ribbon.innerHTML = segs.join('');
+    els.ribbonAxis.innerHTML = '<span>' + esc(res.parent.netIp) + '</span><span>' + esc(res.parent.broadcastIp) + '</span>';
+    els.ribbonLegend.innerHTML = leg.join('');
+
+    var rowsHtml = res.subnets.map(function (s) {
+      var tip = s.canHalve && s.cutToHalf <= 5
+        ? ('<span class="tag tag-warn">减 ' + s.cutToHalf + ' 台省一半</span>')
+        : (s.fits ? '<span class="tag tag-ok">已对齐</span>' : '<span class="tag tag-err">空间不足</span>');
+      return '<tr>' +
+        '<td class="name-col"><span class="dot" style="display:inline-block;margin-right:6px;background:' + s.color + ';"></span>' + esc(s.name) + '</td>' +
+        '<td class="mono">' + s.hosts + '</td>' +
+        '<td class="mono"><strong>' + esc(s.cidr) + '</strong><br><span style="color:#6b7280;font-size:11px;">' + esc(s.mask) + '</span></td>' +
+        '<td class="mono">' + (s.fits ? (esc(s.firstUsableIp) + ' – ' + esc(s.lastUsableIp)) : '-') + '</td>' +
+        '<td class="mono">' + s.usable + ' / 余 ' + s.spare + '</td>' +
+        '<td>' + tip + '</td>' +
+      '</tr>';
+    }).join('');
+
+    els.detailTableWrap.innerHTML = '<table><thead><tr>' +
+      '<th>子网名称</th><th>需求主机</th><th>分配 CIDR / 掩码</th><th>可用主机范围</th><th>可用 / 闲置</th><th>状态与临界</th>' +
+      '</tr></thead><tbody>' + rowsHtml + '</tbody></table>';
+
+    if (res.freeBlocks.length === 0) {
+      els.freeChips.innerHTML = '<span class="hint">无剩余空闲块（母网段已 100% 占满）。</span>';
+    } else {
+      els.freeChips.innerHTML = res.freeBlocks.map(function (fb) {
+        return '<span class="free-chip">' + esc(fb.cidr) + '（' + fb.size + ' 地址）</span>';
+      }).join('');
+    }
+
+    renderSuggestions(res.suggestions);
+  }
+
+  function renderClashResult(res) {
+    els.resultHeading.textContent = '网段撞车体检结果';
+    els.detailHeading.textContent = '已有网段逐条核对';
+    els.freeSection.classList.add('hidden');
+    els.ribbonSection.classList.toggle('hidden', !res.parent);
+
+    els.verdictBox.className = 'verdict-box' + (res.isClean ? '' : ' is-err');
+    if (res.isClean) {
+      els.verdictTitle.textContent = '全部 ' + res.items.length + ' 条网段互不打架，无重叠、无越界';
+      els.verdictSub.textContent = '各段合计覆盖 ' + res.totalSize.toLocaleString() + ' 个 IPv4 地址。';
+    } else {
+      els.verdictTitle.textContent = '检测到 ' + res.conflicts.length + ' 组网段撞车、' + res.outOfParentItems.length + ' 处超出母网段';
+      els.verdictSub.textContent = '撞车网段会导致路由歧义或 IP 冲突，下方列出精确重叠区间，并可一键按原大小无冲突重排。';
+    }
+
+    els.kpiGrid.innerHTML = [
+      { l: '检查网段数', v: String(res.items.length), n: res.parent ? ('边界 ' + res.parent.normalized) : '未设母网段' },
+      { l: '重叠冲突对', v: String(res.conflicts.length), n: res.conflicts.length === 0 ? '无撞车' : '需处理' },
+      { l: '越界网段数', v: String(res.outOfParentItems.length), n: res.parent ? '相对母网段' : '未检查边界' },
+      { l: '声明地址总计', v: res.totalSize.toLocaleString(), n: '各段块大小之和' }
+    ].map(function (k) {
+      return '<div class="kpi"><div class="kpi-label">' + esc(k.l) + '</div><div class="kpi-val">' + esc(k.v) + '</div><div class="kpi-note">' + esc(k.n) + '</div></div>';
+    }).join('');
+
+    if (res.parent) {
+      // Draw relative positioned bars inside ribbon for clash mode
+      var pStart = res.parent.net;
+      var pSize = res.parent.size;
+      var bars = res.items.filter(function (x) { return !x.outOfParent; }).map(function (it) {
+        var left = ((it.net - pStart) / pSize) * 100;
+        var width = Math.max(0.8, (it.size / pSize) * 100);
+        return '<div style="position:absolute;top:0;bottom:0;left:' + left.toFixed(3) + '%;width:' + width.toFixed(3) + '%;background:' + it.color + ';opacity:0.65;border-right:1px solid #fff;" title="' + esc(it.name + ' ' + it.cidr) + '"></div>';
+      }).join('');
+      els.ribbon.innerHTML = '<div style="position:relative;width:100%;height:100%;">' + bars + '</div>';
+      els.ribbonAxis.innerHTML = '<span>' + esc(res.parent.netIp) + '</span><span>' + esc(res.parent.broadcastIp) + '（深色叠层表示重叠）</span>';
+      els.ribbonLegend.innerHTML = res.items.map(function (it) {
+        return '<span class="legend-item"><span class="dot" style="background:' + it.color + ';"></span><span class="legend-text">' + esc(it.name) + ' (' + esc(it.cidr) + (it.outOfParent ? ' · 越界' : '') + ')</span></span>';
+      }).join('');
+    }
+
+    var rowsHtml = res.items.map(function (it) {
+      var badges = [];
+      if (it.conflictCount > 0) badges.push('<span class="tag tag-err">撞车×' + it.conflictCount + '</span>');
+      else badges.push('<span class="tag tag-ok">无重叠</span>');
+      if (it.outOfParent) badges.push('<span class="tag tag-warn">超出母网段</span>');
+      return '<tr>' +
+        '<td class="name-col"><span class="dot" style="display:inline-block;margin-right:6px;background:' + it.color + ';"></span>' + esc(it.name) + '</td>' +
+        '<td class="mono"><strong>' + esc(it.cidr) + '</strong></td>' +
+        '<td class="mono">' + esc(it.netIp) + ' – ' + esc(it.broadcastIp) + '</td>' +
+        '<td class="mono">' + it.size.toLocaleString() + '</td>' +
+        '<td>' + badges.join(' ') + '</td>' +
+      '</tr>';
+    }).join('');
+
+    var conflictHtml = '';
+    if (res.conflicts.length > 0) {
+      conflictHtml = '<div style="margin-top:14px;"><strong style="font-size:13px;color:#b91c1c;">撞车重叠明细：</strong>' +
+        '<ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">' +
+        res.conflicts.map(function (c) {
+          var relText = c.relation === 'identical' ? '完全相同' : (c.relation === 'a_contains_b' ? '前者包含后者' : '后者包含前者');
+          return '<li>「' + esc(c.aName) + '」（<code>' + esc(c.aCidr) + '</code>）与「' + esc(c.bName) + '」（<code>' + esc(c.bCidr) + '</code>）：' + relText + '，重叠 <strong>' + c.overlapCount + '</strong> 个地址（<code>' + esc(c.overlapStartIp) + ' – ' + esc(c.overlapEndIp) + '</code>）</li>';
+        }).join('') + '</ul></div>';
+    }
+
+    els.detailTableWrap.innerHTML = '<table><thead><tr>' +
+      '<th>网段名称</th><th>归一化 CIDR</th><th>起止 IP 范围</th><th>地址数</th><th>体检状态</th>' +
+      '</tr></thead><tbody>' + rowsHtml + '</tbody></table>' + conflictHtml;
+
+    renderSuggestions(res.suggestions);
+  }
+
+  function renderSuggestions(sugs) {
+    if (!sugs || sugs.length === 0) {
+      els.sugList.innerHTML = '<div class="hint">当前配置干净无冲突，无需调整。</div>';
+      return;
+    }
+    els.sugList.innerHTML = sugs.map(function (s, idx) {
+      return '<div class="sug-card">' +
+        '<div class="sug-body">' +
+          '<div class="sug-title">' + esc(s.title) + '</div>' +
+          '<div class="sug-detail">' + esc(s.detail) + '</div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-primary" data-sug-idx="' + idx + '">一键采用</button>' +
+      '</div>';
+    }).join('');
+  }
+
+  function applySuggestion(idx) {
+    if (!lastResult || !lastResult.ok || !lastResult.suggestions[idx]) return;
+    var s = lastResult.suggestions[idx];
+    undoSnapshot = cloneState(state);
+    if (s.kind === 'expand_parent') {
+      state.parentCidr = s.payload.parentCidr;
+    } else if (s.kind === 'trim_hosts') {
+      state.subnets[s.payload.origIndex].hosts = s.payload.hosts;
+    } else if (s.kind === 'switch_reserve') {
+      state.reserveMode = s.payload.reserveMode;
+    } else if (s.kind === 'repack_clash') {
+      state.checkItems = cloneState(s.payload.checkItems);
+      state.checkParentCidr = s.payload.checkParentCidr;
+    } else if (s.kind === 'expand_check_parent') {
+      state.checkParentCidr = s.payload.checkParentCidr;
+    }
+    setNotice('已采用建议：' + s.title + '（可点右上角「撤销上一步建议」还原）');
+    syncControlsFromState();
+    render();
+  }
+
+  function triggerDownload(blob, filename) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 1500);
+  }
+
+  function wrapTextLines(ctx, text, maxW, maxLines) {
+    var chars = Array.from(String(text || ''));
+    var lines = [];
+    var cur = '';
+    for (var i = 0; i < chars.length; i++) {
+      var next = cur + chars[i];
+      if (ctx.measureText(next).width > maxW && cur.length > 0) {
+        lines.push(cur);
+        cur = chars[i];
+        if (lines.length >= maxLines) break;
+      } else {
+        cur = next;
+      }
+    }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    if (lines.length === maxLines && chars.length > lines.join('').length) {
+      lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
+    }
+    return lines;
+  }
+
+  function exportPngCard() {
+    if (!lastResult || !lastResult.ok) return;
+    var res = lastResult;
+    var W = 1080, H = 1350;
+    var canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    var ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#f6f7f9';
+    ctx.fillRect(0, 0, W, H);
+
+    // Main white card
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(48, 48, W - 96, H - 96);
+    ctx.strokeStyle = '#e5e7eb';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(48, 48, W - 96, H - 96);
+
+    // Top accent bar
+    ctx.fillStyle = '#1d4ed8';
+    ctx.fillRect(48, 48, W - 96, 12);
+
+    var x = 88, y = 122, maxW = W - 176;
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 46px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.fillText('网段别打架', x, y);
+
+    ctx.fillStyle = '#4b5563';
+    ctx.font = '24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.fillText(res.mode === 'split' ? 'IPv4 变长子网分配单（VLSM）' : 'IPv4 已有网段撞车核对单', x, y + 42);
+
+    // Verdict box
+    y = 200;
+    ctx.fillStyle = (res.mode === 'split' ? (res.allFit ? '#ecfdf5' : '#fef2f2') : (res.isClean ? '#ecfdf5' : '#fef2f2'));
+    ctx.fillRect(x, y, maxW, 132);
+    ctx.strokeStyle = (res.mode === 'split' ? (res.allFit ? '#a7f3d0' : '#fecaca') : (res.isClean ? '#a7f3d0' : '#fecaca'));
+    ctx.strokeRect(x, y, maxW, 132);
+
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 30px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    var vLines = wrapTextLines(ctx, els.verdictTitle.textContent, maxW - 44, 2);
+    for (var vi = 0; vi < vLines.length; vi++) {
+      ctx.fillText(vLines[vi], x + 22, y + 48 + vi * 40);
+    }
+    ctx.fillStyle = '#4b5563';
+    ctx.font = '20px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    var sLines = wrapTextLines(ctx, els.verdictSub.textContent, maxW - 44, 1);
+    ctx.fillText(sLines[0] || '', x + 22, y + 114);
+
+    y = 368;
+    if (res.mode === 'split') {
+      // Address space ribbon
+      ctx.fillStyle = '#374151';
+      ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+      ctx.fillText('母网段空间分布：' + res.parent.normalized + '（共 ' + res.parent.size + ' 地址）', x, y);
+      y += 20;
+      var rx = x, rw = maxW, rh = 56;
+      ctx.fillStyle = '#e5e7eb';
+      ctx.fillRect(rx, y, rw, rh);
+      var curX = rx;
+      for (var i = 0; i < res.subnets.length; i++) {
+        var s = res.subnets[i];
+        if (!s.fits) continue;
+        var sw = (s.size / res.parent.size) * rw;
+        ctx.fillStyle = s.color;
+        ctx.fillRect(curX, y, sw, rh);
+        if (sw >= 66) {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 20px Menlo, monospace';
+          ctx.fillText('/' + s.prefix, curX + 10, y + 35);
+        }
+        curX += sw;
+      }
+      y += 88;
+      ctx.fillStyle = '#6b7280';
+      ctx.font = '18px Menlo, monospace';
+      ctx.fillText(res.parent.netIp, x, y);
+      var endW = ctx.measureText(res.parent.broadcastIp).width;
+      ctx.fillText(res.parent.broadcastIp, x + maxW - endW, y);
+
+      y += 42;
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+      ctx.fillText('逐段分配明细（前 8 段）', x, y);
+      y += 24;
+      var showN = Math.min(8, res.subnets.length);
+      for (var j = 0; j < showN; j++) {
+        var item = res.subnets[j];
+        ctx.fillStyle = j % 2 === 0 ? '#f9fafb' : '#ffffff';
+        ctx.fillRect(x, y, maxW, 66);
+        ctx.fillStyle = item.color;
+        ctx.fillRect(x, y, 10, 66);
+        ctx.fillStyle = '#111827';
+        ctx.font = 'bold 22px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+        var nm = wrapTextLines(ctx, item.name, 260, 1)[0];
+        ctx.fillText(nm, x + 22, y + 30);
+        ctx.fillStyle = '#4b5563';
+        ctx.font = '18px Menlo, monospace';
+        ctx.fillText('需 ' + item.hosts + ' 台 · 可用 ' + item.usable + ' · 余 ' + item.spare, x + 22, y + 55);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.font = 'bold 22px Menlo, monospace';
+        var cidrTxt = item.cidr;
+        var cw = ctx.measureText(cidrTxt).width;
+        ctx.fillText(cidrTxt, x + maxW - cw - 16, y + 30);
+        ctx.fillStyle = '#6b7280';
+        ctx.font = '17px Menlo, monospace';
+        var rngTxt = item.fits ? (item.firstUsableIp + ' - ' + item.lastUsableIp) : '未分配';
+        var rw2 = ctx.measureText(rngTxt).width;
+        ctx.fillText(rngTxt, x + maxW - rw2 - 16, y + 55);
+        y += 72;
+      }
+      if (res.subnets.length > 8) {
+        ctx.fillStyle = '#6b7280';
+        ctx.font = '18px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+        ctx.fillText('…其余 ' + (res.subnets.length - 8) + ' 段见 CSV / Markdown 完整导出', x, y + 20);
+      }
+    } else {
+      ctx.fillStyle = '#111827';
+      ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+      ctx.fillText('核对明细（前 8 条）', x, y);
+      y += 24;
+      var showM = Math.min(8, res.items.length);
+      for (var k = 0; k < showM; k++) {
+        var ci = res.items[k];
+        ctx.fillStyle = k % 2 === 0 ? '#f9fafb' : '#ffffff';
+        ctx.fillRect(x, y, maxW, 66);
+        ctx.fillStyle = ci.color;
+        ctx.fillRect(x, y, 10, 66);
+        ctx.fillStyle = '#111827';
+        ctx.font = 'bold 22px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+        ctx.fillText(wrapTextLines(ctx, ci.name, 260, 1)[0], x + 22, y + 30);
+        ctx.fillStyle = '#4b5563';
+        ctx.font = '18px Menlo, monospace';
+        ctx.fillText(ci.netIp + ' - ' + ci.broadcastIp, x + 22, y + 55);
+        ctx.fillStyle = (ci.conflictCount > 0 || ci.outOfParent) ? '#b91c1c' : '#047857';
+        ctx.font = 'bold 22px Menlo, monospace';
+        var stTxt = ci.cidr + (ci.conflictCount > 0 ? (' 撞车×' + ci.conflictCount) : '') + (ci.outOfParent ? ' 越界' : '');
+        var sw2 = ctx.measureText(stTxt).width;
+        ctx.fillText(stTxt, x + maxW - sw2 - 16, y + 40);
+        y += 72;
+      }
+    }
+
+    // Footer
+    ctx.fillStyle = '#e5e7eb';
+    ctx.fillRect(x, H - 156, maxW, 2);
+    ctx.fillStyle = '#6b7280';
+    ctx.font = '19px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
+    ctx.fillText('口径：' + (res.mode === 'split' ? res.reserveInfo.label : 'IPv4 CIDR 区间重叠与越界核对'), x, H - 118);
+    ctx.fillText('网段别打架 · 仅做 IPv4 数学算术与边界核对，默认数据为虚构示例', x, H - 84);
+
+    canvas.toBlob(function (blob) {
+      if (blob) triggerDownload(blob, 'subnet-split-card.png');
+    }, 'image/png');
+  }
+
+  // Event bindings
+  els.tabSplit.addEventListener('click', function () {
+    state.mode = 'split';
+    setNotice('');
+    syncControlsFromState();
+    render();
+  });
+  els.tabClash.addEventListener('click', function () {
+    state.mode = 'clash';
+    setNotice('');
+    syncControlsFromState();
+    render();
+  });
+
+  els.inpParent.addEventListener('input', function () {
+    state.parentCidr = els.inpParent.value;
+    setNotice('');
+    render();
+  });
+  els.selReserve.addEventListener('change', function () {
+    state.reserveMode = els.selReserve.value;
+    setNotice('');
+    render();
+  });
+  els.inpCheckParent.addEventListener('input', function () {
+    state.checkParentCidr = els.inpCheckParent.value;
+    setNotice('');
+    render();
+  });
+
+  els.rowsList.addEventListener('input', function (ev) {
+    var t = ev.target;
+    var rowEl = t.closest('.row-item');
+    if (!rowEl) return;
+    var idx = Number(rowEl.getAttribute('data-idx'));
+    var field = t.getAttribute('data-field');
+    if (state.mode === 'split') {
+      if (field === 'name') state.subnets[idx].name = t.value;
+      if (field === 'hosts') state.subnets[idx].hosts = t.value === '' ? '' : Number(t.value);
+    } else {
+      if (field === 'name') state.checkItems[idx].name = t.value;
+      if (field === 'cidr') state.checkItems[idx].cidr = t.value;
+    }
+    setNotice('');
+    render();
+  });
+
+  els.rowsList.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('button[data-action="del"]');
+    if (!btn) return;
+    var rowEl = btn.closest('.row-item');
+    var idx = Number(rowEl.getAttribute('data-idx'));
+    if (state.mode === 'split' && state.subnets.length > 1) {
+      state.subnets.splice(idx, 1);
+    } else if (state.mode === 'clash' && state.checkItems.length > 2) {
+      state.checkItems.splice(idx, 1);
+    }
+    syncControlsFromState();
+    render();
+  });
+
+  els.btnAddRow.addEventListener('click', function () {
+    if (state.mode === 'split' && state.subnets.length < Core.MAX_SUBNETS) {
+      state.subnets.push({ name: '新子网 ' + (state.subnets.length + 1), hosts: 14 });
+    } else if (state.mode === 'clash' && state.checkItems.length < Core.MAX_SUBNETS) {
+      state.checkItems.push({ name: '新网段 ' + (state.checkItems.length + 1), cidr: '10.20.2.0/25' });
+    }
+    syncControlsFromState();
+    render();
+  });
+
+  els.sugList.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('button[data-sug-idx]');
+    if (!btn) return;
+    applySuggestion(Number(btn.getAttribute('data-sug-idx')));
+  });
+
+  els.btnUndo.addEventListener('click', function () {
+    if (!undoSnapshot) return;
+    state = cloneState(undoSnapshot);
+    undoSnapshot = null;
+    setNotice('已撤销上一步建议，恢复之前条件。');
+    syncControlsFromState();
+    render();
+  });
+
+  els.btnSave.addEventListener('click', function () {
+    if (lastResult && lastResult.ok) {
+      persistState();
+      setNotice('已保存到本机浏览器（刷新页面可自动恢复）。');
+    } else {
+      setNotice('当前输入有误，请先修正后再保存。');
+    }
+  });
+
+  els.btnReset.addEventListener('click', function () {
+    state = Core.defaultState();
+    undoSnapshot = null;
+    persistState();
+    setNotice('已恢复默认虚构示例。');
+    syncControlsFromState();
+    render();
+  });
+
+  els.btnImport.addEventListener('click', function () {
+    els.fileImport.value = '';
+    els.fileImport.click();
+  });
+
+  els.fileImport.addEventListener('change', function () {
+    var file = els.fileImport.files && els.fileImport.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var parsed = JSON.parse(String(reader.result || ''));
+        var valid = validateImportedState(parsed);
+        if (!valid) {
+          setNotice('导入失败：JSON 文件格式或网段数据不合法，已保留当前有效内容。');
+          return;
+        }
+        state = valid;
+        undoSnapshot = null;
+        persistState();
+        setNotice('已成功导入 JSON 备份并重新计算。');
+        syncControlsFromState();
+        render();
+      } catch (e) {
+        setNotice('导入失败：无法解析 JSON 文件，已保留当前有效内容。');
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  });
+
+  els.btnExpCsv.addEventListener('click', function () {
+    if (!lastResult || !lastResult.ok) return;
+    var csv = '\uFEFF' + Core.exportCsv(lastResult);
+    triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'subnet-split.csv');
+  });
+
+  els.btnExpMd.addEventListener('click', function () {
+    if (!lastResult || !lastResult.ok) return;
+    var md = Core.exportMarkdown(lastResult);
+    triggerDownload(new Blob([md], { type: 'text/markdown;charset=utf-8' }), 'subnet-split.md');
+  });
+
+  els.btnExpJson.addEventListener('click', function () {
+    if (!lastResult || !lastResult.ok) return;
+    var payload = JSON.stringify(state, null, 2);
+    triggerDownload(new Blob([payload], { type: 'application/json;charset=utf-8' }), 'subnet-split-backup.json');
+  });
+
+  els.btnExpPng.addEventListener('click', exportPngCard);
+
+  syncControlsFromState();
+  render();
+})();
+</script>
+</body>
+</html>

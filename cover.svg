@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200">
+  <rect width="1200" height="1200" fill="#f6f7f9"/>
+  <rect x="64" y="64" width="1072" height="1072" rx="28" fill="#ffffff" stroke="#e5e7eb" stroke-width="3"/>
+  <rect x="64" y="64" width="1072" height="18" rx="9" fill="#1d4ed8"/>
+
+  <rect x="120" y="140" width="300" height="46" rx="23" fill="#eff6ff" stroke="#bfdbfe" stroke-width="2"/>
+  <text x="270" y="171" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="22" font-weight="600" fill="#1d4ed8">IPv4 子网切分 · 撞车核对</text>
+
+  <text x="120" y="290" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="86" font-weight="800" fill="#111827">网段别打架</text>
+  <text x="120" y="355" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="34" fill="#4b5563">变长子网对齐分配 · 一眼看清多 1 台就翻倍</text>
+
+  <!-- Address space ribbon illustration -->
+  <rect x="120" y="420" width="960" height="180" rx="18" fill="#f9fafb" stroke="#e5e7eb" stroke-width="2"/>
+  <text x="152" y="464" font-family="Menlo, monospace" font-size="24" font-weight="700" fill="#374151">192.168.10.0/24  (256 IPv4 地址空间)</text>
+
+  <g transform="translate(152, 488)">
+    <rect x="0" y="0" width="448" height="76" rx="8" fill="#2563eb"/>
+    <text x="224" y="46" text-anchor="middle" font-family="Menlo, monospace" font-size="26" font-weight="700" fill="#ffffff">/25 (128)</text>
+    <rect x="452" y="0" width="220" height="76" rx="8" fill="#0f766e"/>
+    <text x="562" y="46" text-anchor="middle" font-family="Menlo, monospace" font-size="24" font-weight="700" fill="#ffffff">/26 (64)</text>
+    <rect x="676" y="0" width="108" height="76" rx="8" fill="#d97706"/>
+    <text x="730" y="46" text-anchor="middle" font-family="Menlo, monospace" font-size="22" font-weight="700" fill="#ffffff">/27</text>
+    <rect x="788" y="0" width="108" height="76" rx="8" fill="#7c3aed"/>
+    <text x="842" y="46" text-anchor="middle" font-family="Menlo, monospace" font-size="22" font-weight="700" fill="#ffffff">/27</text>
+  </g>
+
+  <!-- 3 KPI cards -->
+  <g transform="translate(120, 646)">
+    <rect x="0" y="0" width="300" height="168" rx="16" fill="#eff6ff" stroke="#bfdbfe" stroke-width="2"/>
+    <text x="28" y="52" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="24" fill="#1e40af">临界翻倍提醒</text>
+    <text x="28" y="108" font-family="Menlo, monospace" font-size="40" font-weight="800" fill="#1d4ed8">63 → 62</text>
+    <text x="28" y="144" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="20" fill="#1e3a8a">少 1 台立省 64 地址</text>
+
+    <rect x="330" y="0" width="300" height="168" rx="16" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="2"/>
+    <text x="358" y="52" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="24" fill="#065f46">两种保留口径</text>
+    <text x="358" y="108" font-family="Menlo, monospace" font-size="40" font-weight="800" fill="#047857">-2 / -5</text>
+    <text x="358" y="144" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="20" fill="#065f46">标准局域网与云 VPC</text>
+
+    <rect x="660" y="0" width="300" height="168" rx="16" fill="#fef2f2" stroke="#fecaca" stroke-width="2"/>
+    <text x="688" y="52" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="24" fill="#991b1b">已有网段体检</text>
+    <text x="688" y="108" font-family="Menlo, monospace" font-size="38" font-weight="800" fill="#b91c1c">0 撞车</text>
+    <text x="688" y="144" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="20" fill="#991b1b">重叠越界一键重排</text>
+  </g>
+
+  <!-- Bottom points -->
+  <text x="120" y="904" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="28" fill="#1f2937">• 降序对齐紧排，精确归并剩余空闲 CIDR 块</text>
+  <text x="120" y="956" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="28" fill="#1f2937">• 支持 CSV / Markdown / JSON 备份与 1080×1350 结果卡</text>
+  <text x="120" y="1008" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, sans-serif" font-size="28" fill="#1f2937">• 纯浏览器本机算术，不联网探测设备，默认数据为虚构示例</text>
+
+  <line x1="120" y1="1058" x2="1080" y2="1058" stroke="#e5e7eb" stroke-width="2"/>
+  <text x="120" y="1100" font-family="Menlo, monospace" font-size="22" fill="#6b7280">subnet-split · IPv4 VLSM &amp; CIDR Clash Inspector</text>
+</svg>
